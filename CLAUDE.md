@@ -102,6 +102,12 @@ depuis le Space : le jeton YouTube ne doit pas être sur un serveur public).
   **pas testé avec une vraie réponse de Claude.ai** ni sur iPhone (la copie est préparée
   d'avance pour Safari ; secours : bouton « En fichier »).
 
+- **11/12 : plus d'abonnement Hugging Face PRO** → le Space ne tourne plus (fichiers du Space
+  perdus ; code et clés intacts : GitHub + `.env` du Chromebook). Solution gratuite proposée :
+  le site **en local** sur le Chromebook (`./start.sh`, http://localhost:8000 ; YouTube y
+  marche, pas de blocage serveur ; montage lent sur Celeron). Plus tard, si besoin d'y accéder
+  de partout : serveur gratuit Oracle Cloud « Always Free » + `deploy_vps.sh`.
+
 ## Pièges rencontrés (ne pas refaire le diagnostic)
 
 1. **YouTube bloque les serveurs.** Depuis Hugging Face : connexion coupée (`SSL: UNEXPECTED_EOF`).
