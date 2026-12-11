@@ -88,6 +88,21 @@ après les 10 % de frais**. Ce n'est qu'un calcul, pas une prévision de tes ré
 - Raison du choix FR : Boeshi exige 40 % de public USA/UK/CAN/AUS, difficile pour un compte
   français.
 
+### « The Cut FINALE PART 1 · Standard Clipping » (vue le 11/12/2026, lancée ~1 mois avant)
+
+- Organisateur : creatorXchange (153 campagnes). Émission « Measure Twice », présentée par
+  The Home Depot (concours de bricolage / construction), **en anglais**. Catégorie Lifestyle.
+- **2,00 $ les 1 000 vues**, minimum 2 $, plafond 250 $ par clip. **TikTok et Instagram
+  seulement** (pas YouTube).
+- Budget : 243 $ dépensés sur 1 073 $ → **830 $ restants pour 77 participants**.
+- Il est déjà inscrit (bouton « Soumettre le clip »).
+- Règles : clipper UNIQUEMENT les fichiers fournis (épisodes complets + shorts à télécharger
+  dans « Documents de référence ») ; montages originaux, pas copiés sur d'autres clippeurs ;
+  pas la même vidéo sur plusieurs comptes ; **30 % de public Tier 1 (USA, UK, CAN, AUS)** ;
+  rester en ligne 28 jours ; taguer **@measuretwicechannel** sur TikTok ; lire le document
+  « Campaign Guidelines ».
+- Points d'attention : public Tier 1 difficile depuis un compte français ; petit budget.
+
 ## À faire toi-même
 
 1. Créer un compte sur **contentrewards.com** et connecter tes comptes TikTok et YouTube.
