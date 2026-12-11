@@ -26,6 +26,13 @@
               <option value="boeshi">Boeshi GTA 6 (Content Rewards)</option>
             </select></label>
           <p id="campagne-info" class="muted small wide" hidden></p>
+          <label class="wide">Qui choisit les moments ?
+            <select id="choix">
+              <option value="auto">Automatique (clé Claude si elle existe, sinon copier-coller)</option>
+              <option value="copier">Copier-coller avec Claude.ai (gratuit)</option>
+              <option value="api">Clé Claude du site (payant)</option>
+              <option value="sans_ia">Méthode basique, sans IA</option>
+            </select></label>
           <label>Nombre de clips
             <input id="num" type="number" min="1" max="30" value="5" /></label>
           <label>Durée min (s)
@@ -144,6 +151,19 @@
         <div class="bar"><div id="bar-fill"></div></div>
         <p id="job-msg" class="muted"></p>
         <p id="job-note" class="warn" hidden></p>
+        <div id="ia-box" class="buffer-box" hidden>
+          <h3>🤖 À toi de jouer : 2 copier-coller avec Claude.ai</h3>
+          <p class="small"><b>1.</b> Copie la consigne, ouvre Claude.ai et colle-la dans une nouvelle conversation.</p>
+          <div class="actions">
+            <button type="button" class="btn" id="ia-copier">📋 Copier la consigne</button>
+            <a class="btn ghost" href="https://claude.ai/new" target="_blank" rel="noopener">Ouvrir Claude.ai ↗</a>
+            <a class="btn ghost" id="ia-fichier" download>⬇️ En fichier</a>
+          </div>
+          <p class="small"><b>2.</b> Quand Claude a répondu, copie toute sa réponse et colle-la ici :</p>
+          <textarea id="ia-reponse" rows="6" placeholder='{"clips": [ ... ]}'></textarea>
+          <button type="button" class="btn" id="ia-envoyer">🎬 Monter les clips</button>
+          <p id="ia-msg" class="small" hidden></p>
+        </div>
         <button id="cancel-job" class="btn ghost" type="button" hidden>Annuler cette vidéo</button>
         <a id="zip-all" class="btn" hidden download>⬇️ Tout télécharger (clips + textes)</a>
         <div id="buffer-projet" class="buffer-box" hidden>

@@ -250,11 +250,9 @@ sans nom d'émission au début. Il doit dire de quoi parle le clip à quelqu'un 
 ni l'invité ni l'émission."""
 
 
-def ask_claude(segments, title, n, min_d, max_d, content_type="auto", rules="",
-               streamer="", jeu="", mention="") -> list[dict]:
-    import anthropic
-
-    client = anthropic.Anthropic()
+def demande_claude(segments, title, n, min_d, max_d, content_type="auto", rules="",
+                   streamer="", jeu="", mention="") -> tuple[str, str]:
+    """(consignes, demande) envoyées à Claude : les mêmes par l'API ou par copier-coller."""
     consigne = presets.consignes(content_type)
     systeme = f"{SYSTEM}\n\n{consigne}" if consigne else SYSTEM
     from . import lessons
@@ -298,6 +296,16 @@ def ask_claude(segments, title, n, min_d, max_d, content_type="auto", rules="",
         f"Trouve les {n} meilleurs moments pour des shorts de {min_d} à {max_d} secondes, "
         f"classés du plus viral au moins viral.\n\n<transcription>\n{_transcript_text(segments)}\n</transcription>"
     )
+    return systeme, prompt
+
+
+def ask_claude(segments, title, n, min_d, max_d, content_type="auto", rules="",
+               streamer="", jeu="", mention="") -> list[dict]:
+    import anthropic
+
+    client = anthropic.Anthropic()
+    systeme, prompt = demande_claude(segments, title, n, min_d, max_d, content_type, rules,
+                                     streamer, jeu, mention)
     with client.beta.messages.stream(
         model=MODEL,
         max_tokens=32000,
@@ -314,6 +322,88 @@ def ask_claude(segments, title, n, min_d, max_d, content_type="auto", rules="",
         raise RuntimeError("Claude a refusé d'analyser cette vidéo.")
     text = next(b.text for b in response.content if b.type == "text")
     return json.loads(text)["clips"]
+
+
+# ---------------------------------------------------------------- copier-coller avec Claude.ai
+# Sans clé API (payante) : le site écrit la même demande dans un texte que l'utilisateur colle
+# dans une conversation Claude.ai (son abonnement), puis il recolle la réponse dans le site.
+
+FORMAT_REPONSE = """
+
+FORMAT DE TA RÉPONSE — très important, un programme va la lire :
+Réponds UNIQUEMENT par un bloc JSON, sans aucun texte avant ni après, de cette forme :
+{"clips": [
+  {"start": 123.4, "end": 151.2,
+   "title": "…", "hook": "…",
+   "hooks": [{"texte": "…", "style": "…", "pourquoi": "…"}, {…}, {…}],
+   "description": "…",
+   "captions": {"tiktok": "…", "youtube": "titre\\ndescription #Shorts", "reels": "…"},
+   "hashtags": ["#…", "#…"],
+   "virality_score": 85, "kind": "…", "spoiler": false,
+   "reason": "…",
+   "campaign_check": []}
+]}
+start et end sont en secondes, recopiés des bornes [début-fin] de la transcription.
+Mets exactement 3 accroches dans "hooks". Aucune autre clé."""
+
+
+def consigne_copier(segments, title, n, min_d, max_d, energy=None, motion=None,
+                    content_type="auto", rules="", streamer="", jeu="", mention="") -> str:
+    """Le texte complet à coller dans Claude.ai (consignes + transcription + format)."""
+    annotate_energy(segments, energy or [])
+    annotate_motion(segments, motion or [])
+    systeme, prompt = demande_claude(segments, title, n, min_d, max_d, content_type, rules,
+                                     streamer, jeu, mention)
+    return (f"<consignes>\n{systeme}{FORMAT_REPONSE}\n</consignes>\n\n{prompt}\n\n"
+            "Réponds maintenant avec le JSON demandé, et rien d'autre.")
+
+
+def lire_reponse(texte: str, segments, duration, n, min_d, max_d) -> list[dict]:
+    """Lit la réponse collée depuis Claude.ai. ValueError (en français) si elle est inutilisable."""
+    texte = (texte or "").strip()
+    debut, fin = texte.find("{"), texte.rfind("}")
+    if debut < 0 or fin <= debut:
+        raise ValueError("je ne trouve pas de JSON dans ce texte : recopie toute la réponse de "
+                         "Claude, de la première accolade { à la dernière }")
+    try:
+        data = json.loads(texte[debut:fin + 1])
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"la réponse est coupée ou abîmée ({exc.msg}, caractère {exc.pos}) : "
+                         "recopie-la en entier, ou demande à Claude « redonne uniquement le JSON »")
+    clips = data.get("clips") if isinstance(data, dict) else data
+    if not isinstance(clips, list) or not clips:
+        raise ValueError("la réponse ne contient aucun clip")
+    propres = []
+    for c in clips:
+        try:
+            start, end = float(c["start"]), float(c["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not 0 <= start < end <= duration + 1:
+            continue
+        hooks = [h for h in c.get("hooks") or [] if isinstance(h, dict) and h.get("texte")]
+        propres.append({
+            "start": start, "end": end,
+            "title": str(c.get("title") or "")[:120] or "Clip",
+            "hook": str(c.get("hook") or (hooks[0]["texte"] if hooks else ""))[:120],
+            "hooks": hooks[:3],
+            "description": str(c.get("description") or ""),
+            "captions": c.get("captions") if isinstance(c.get("captions"), dict) else {},
+            "hashtags": [str(h) for h in c.get("hashtags") or []][:10],
+            "virality_score": int(c.get("virality_score") or 50),
+            "kind": str(c.get("kind") or ""), "spoiler": bool(c.get("spoiler")),
+            "reason": str(c.get("reason") or ""),
+            "campaign_check": c.get("campaign_check") if isinstance(c.get("campaign_check"), list) else [],
+        })
+    if not propres:
+        raise ValueError("aucun clip n'a de début et de fin valables (en secondes, dans la vidéo)")
+    gardes = _snap(propres, segments, duration, min_d, max_d)[:n]
+    if not gardes:
+        raise ValueError(f"les {len(propres)} moments proposés sont trop courts une fois calés sur "
+                         f"les phrases (minimum {min_d} s) : demande à Claude des moments de "
+                         f"{min_d} à {max_d} secondes qui commencent et finissent sur les bornes "
+                         "[début-fin] de la transcription")
+    return gardes
 
 
 HOOK_WORDS = re.compile(
@@ -367,7 +457,8 @@ def _snap(clips, segments, duration, min_d, max_d) -> list[dict]:
         s = min(starts, key=lambda x: abs(x - c["start"]))
         e = min(ends, key=lambda x: abs(x - c["end"]))
         if e - s > max_d:
-            e = max([x for x in ends if x - s <= max_d] or [s + max_d])
+            # dernière fin de phrase APRÈS le début qui tient dans la durée max (sinon on coupe)
+            e = max([x for x in ends if s < x <= s + max_d] or [s + max_d])
         if e - s < min_d * 0.7:
             continue
         s, e = max(0.0, s - 0.15), min(duration, e + 0.35)
@@ -380,13 +471,16 @@ def _snap(clips, segments, duration, min_d, max_d) -> list[dict]:
 def find_moments(segments, title, duration, n=8, min_d=20, max_d=60,
                  energy: list[float] | None = None, motion: list[float] | None = None,
                  content_type: str = "auto", rules: str = "",
-                 streamer: str = "", jeu: str = "", mention: str = "") -> tuple[list[dict], str, str]:
+                 streamer: str = "", jeu: str = "", mention: str = "",
+                 sans_ia: bool = False) -> tuple[list[dict], str, str]:
     if not segments:
         return [], "aucune parole détectée", ""
     annotate_energy(segments, energy or [])
     annotate_motion(segments, motion or [])
     engine, note = "claude", ""
     try:
+        if sans_ia:
+            raise RuntimeError("méthode basique choisie dans les réglages")
         if not (os.getenv("ANTHROPIC_API_KEY") or "").startswith("sk-ant-"):
             raise RuntimeError("aucune clé ANTHROPIC_API_KEY valide dans le fichier .env")
         clips = ask_claude(segments, title, n, min_d, max_d, content_type, rules, streamer, jeu,

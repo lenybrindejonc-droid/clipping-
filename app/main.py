@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from . import buffer_pub, lessons, pipeline, presets
+from . import buffer_pub, highlights, lessons, pipeline, presets
 from .highlights import find_moments
 from .subtitles import SEUIL_CLIP, confiance
 
@@ -159,6 +159,9 @@ class JobRequest(BaseModel):
     zoom: bool = True            # zoom progressif sur le moment fort
     high_quality: bool = False
     language: str | None = None
+    # qui choisit les moments : api = clé Claude payante ; copier = copier-coller avec
+    # Claude.ai (gratuit) ; sans_ia = méthode basique ; auto = api si clé, sinon copier
+    choix: str = Field("auto", pattern="^(auto|api|copier|sans_ia)$")
 
 
 def _save(job: dict) -> None:
@@ -179,7 +182,9 @@ def _load_existing() -> None:
             job = json.loads(f.read_text())
         except Exception:
             continue
-        if job["status"] not in ("done", "error"):
+        if job["status"] == "attente_ia" and any((f.parent).glob("source.*")):
+            pass     # il attend toujours la réponse collée depuis Claude.ai
+        elif job["status"] not in ("done", "error"):
             job.update(status="error", message="Interrompu (redémarrage du serveur).")
         jobs[job["id"]] = job
 
@@ -197,7 +202,8 @@ def _clean_sources(keep: str | None) -> None:
         return
     envoyees = sorted((j for j in jobs.values() if not j["request"].get("url")),
                       key=lambda j: -j["created_at"])[:2]
-    proteges = {keep} | {j["id"] for j in envoyees}
+    attente = {j["id"] for j in jobs.values() if j["status"] == "attente_ia"}
+    proteges = {keep} | {j["id"] for j in envoyees} | attente
     for f in JOBS.glob("*/source*"):
         if f.parent.name not in proteges:
             f.unlink(missing_ok=True)
@@ -300,58 +306,36 @@ def run_job(job_id: str) -> None:
             mouvement = []
         t0 = _chrono("analyse son et image", t0)
 
+        (work / "profils.json").write_text(json.dumps({"energie": energie, "mouvement": mouvement}))
+
+        if _mode_choix(req) == "copier":
+            # Pas de clé payante : on prépare la demande pour Claude.ai et on attend la réponse
+            if not tr["segments"]:
+                raise RuntimeError("Aucune parole détectée : rien à proposer à Claude.")
+            consigne = highlights.consigne_copier(
+                tr["segments"], info["title"], req["num_clips"],
+                req["min_duration"], req["max_duration"], energie, mouvement,
+                req.get("content_type", "auto"), req.get("rules", ""),
+                req.get("streamer", ""), req.get("jeu", ""), req.get("mention", ""))
+            (work / "consigne.txt").write_text(consigne, encoding="utf-8")
+            _update(job_id, status="attente_ia", progress=60,
+                    message="À toi : copie la consigne dans Claude.ai, puis colle sa réponse ici.")
+            ok = True            # la vidéo source doit rester pour le montage
+            return
+
         _progress(job_id, "analyze")(0.3, "L'IA cherche les moments les plus viraux…")
         moments, engine, note = find_moments(
             tr["segments"], info["title"], info["duration"],
             req["num_clips"], req["min_duration"], req["max_duration"], energie, mouvement,
             req.get("content_type", "auto"), req.get("rules", ""),
             req.get("streamer", ""), req.get("jeu", ""), req.get("mention", ""),
+            sans_ia=_mode_choix(req) == "sans_ia",
         )
-        moments = [_ajoute_mention(m, req.get("mention", "")) for m in moments]
         t0 = _chrono("analyse IA", t0)
-        if not moments:
-            raise RuntimeError("Aucun moment exploitable trouvé (vidéo sans parole ?).")
-        _update(job_id, engine=engine, engine_note=note)
-
-        reglages = presets.get(req.get("content_type", "auto"))
-        words = [w for s in tr["segments"] for w in s["words"]]
-        clips = []
-        render = _progress(job_id, "render")
-        for i, m in enumerate(moments, 1):
-            render((i - 1) / len(moments), f"Montage du clip {i}/{len(moments)}…")
-            name = f"clip_{i:02d}.mp4"
-            conf = confiance(words, m["start"], m["end"])
-            m["confiance_sous_titres"] = conf
-            pipeline.render_clip(
-                info["path"], work / name, m["start"], m["end"], words,
-                layout=req["layout"], subtitles=_sous_titres_ok(req, conf),
-                hook=m.get("hook") if req.get("show_hook") else None,
-                high_quality=req.get("high_quality", False),
-                sub_style=reglages["sous_titres"], facecam=req.get("facecam", "auto"),
-                zoom_at=(_pic_du_clip(energie, mouvement, m["start"], m["end"])
-                         if reglages.get("zoom") and req.get("zoom", True) else None),
-                overlay=_overlay_path(req.get("overlay", "")),
-                overlay_pos=req.get("overlay_pos", "bas"),
-            )
-            clips.append({**m, "hook_on_video": m.get("hook") if req.get("show_hook") else "",
-                          "file": name, "thumb": name.replace(".mp4", ".jpg"),
-                          "duration": round(m["end"] - m["start"], 1), "layout": req["layout"],
-                          "text": _clip_text(words, m["start"], m["end"]), "version": 1})
-            _update(job_id, clips=clips)
-            try:
-                garder_automatiquement(job, clips[-1])
-            except Exception as exc:
-                print(f"[bibliothèque] clip non gardé ({exc})", flush=True)
-            t0 = _chrono(f"montage clip {i}", t0)
-
-        _update(job_id, status="done", progress=100, message=f"{len(clips)} shorts prêts !")
+        _monter(job_id, info["path"], tr, energie, mouvement, moments, engine, note)
         ok = True
     except Exception as exc:
-        traceback.print_exc()
-        msg = str(exc).strip().splitlines()[-1] if str(exc).strip() else exc.__class__.__name__
-        if "No space left" in str(exc) or "Errno 28" in str(exc):
-            msg = "disque plein — libère de la place (commande : df -h ~)"
-        _update(job_id, status="error", message=f"Erreur : {pipeline._strip(msg)}")
+        _echec(job_id, exc)
     finally:
         # En cas d'échec, supprime la vidéo source (sinon on la garde pour les modifications)
         if not ok and req.get("url") and os.getenv("KEEP_SOURCE", "0") != "1":
@@ -359,6 +343,67 @@ def run_job(job_id: str) -> None:
                 f.unlink(missing_ok=True)
         for f in work.glob("*.ass"):
             f.unlink(missing_ok=True)
+
+
+def _mode_choix(req: dict) -> str:
+    choix = req.get("choix", "auto")
+    if choix == "auto":
+        cle = (os.getenv("ANTHROPIC_API_KEY") or "").startswith("sk-ant-")
+        return "api" if cle else "copier"
+    return choix
+
+
+def _echec(job_id: str, exc: Exception) -> None:
+    traceback.print_exc()
+    msg = str(exc).strip().splitlines()[-1] if str(exc).strip() else exc.__class__.__name__
+    if "No space left" in str(exc) or "Errno 28" in str(exc):
+        msg = "disque plein — libère de la place (commande : df -h ~)"
+    _update(job_id, status="error", message=f"Erreur : {pipeline._strip(msg)}")
+
+
+def _monter(job_id: str, source: Path, tr: dict, energie: list, mouvement: list,
+            moments: list[dict], engine: str, note: str) -> None:
+    """Monte les clips choisis (par Claude, par copier-coller ou par la méthode basique)."""
+    job = jobs[job_id]
+    req = job["request"]
+    work = JOBS / job_id
+    t0 = time.time()
+    moments = [_ajoute_mention(m, req.get("mention", "")) for m in moments]
+    if not moments:
+        raise RuntimeError("Aucun moment exploitable trouvé (vidéo sans parole ?).")
+    _update(job_id, engine=engine, engine_note=note)
+    reglages = presets.get(req.get("content_type", "auto"))
+    words = [w for s in tr["segments"] for w in s["words"]]
+    clips = []
+    render = _progress(job_id, "render")
+    for i, m in enumerate(moments, 1):
+        render((i - 1) / len(moments), f"Montage du clip {i}/{len(moments)}…")
+        name = f"clip_{i:02d}.mp4"
+        conf = confiance(words, m["start"], m["end"])
+        m["confiance_sous_titres"] = conf
+        pipeline.render_clip(
+            source, work / name, m["start"], m["end"], words,
+            layout=req["layout"], subtitles=_sous_titres_ok(req, conf),
+            hook=m.get("hook") if req.get("show_hook") else None,
+            high_quality=req.get("high_quality", False),
+            sub_style=reglages["sous_titres"], facecam=req.get("facecam", "auto"),
+            zoom_at=(_pic_du_clip(energie, mouvement, m["start"], m["end"])
+                     if reglages.get("zoom") and req.get("zoom", True) else None),
+            overlay=_overlay_path(req.get("overlay", "")),
+            overlay_pos=req.get("overlay_pos", "bas"),
+        )
+        clips.append({**m, "hook_on_video": m.get("hook") if req.get("show_hook") else "",
+                      "file": name, "thumb": name.replace(".mp4", ".jpg"),
+                      "duration": round(m["end"] - m["start"], 1), "layout": req["layout"],
+                      "text": _clip_text(words, m["start"], m["end"]), "version": 1})
+        _update(job_id, clips=clips)
+        try:
+            garder_automatiquement(job, clips[-1])
+        except Exception as exc:
+            print(f"[bibliothèque] clip non gardé ({exc})", flush=True)
+        t0 = _chrono(f"montage clip {i}", t0)
+
+    _update(job_id, status="done", progress=100, message=f"{len(clips)} shorts prêts !")
 
 
 # ---------------------------------------------------------------- modification d'un clip
@@ -482,7 +527,8 @@ def edit_clip(job_id: str, n: int, edit: ClipEdit):
     job = jobs.get(job_id)
     if not job:
         raise HTTPException(404, "Projet introuvable.")
-    ETAPES = {"queued": "en attente", "download": "téléchargement", "transcribe": "transcription",
+    ETAPES = {"queued": "en attente", "attente_ia": "en attente de la réponse de Claude",
+              "download": "téléchargement", "transcribe": "transcription",
               "analyze": "analyse", "render": "montage des clips"}
     if job["status"] in ETAPES:
         raise HTTPException(409, f"Le projet est encore en cours ({ETAPES[job['status']]}). "
@@ -771,6 +817,56 @@ def envoyer_buffer(envoi: EnvoiBuffer):
         else:
             _set_clip(envoi.job_id, envoi.n, **marque)
     return {"resultats": resultats}
+
+
+@app.get("/api/jobs/{job_id}/consigne")
+def consigne_claude(job_id: str):
+    """Le texte à coller dans Claude.ai (projet en attente de réponse)."""
+    f = JOBS / job_id / "consigne.txt"
+    if job_id not in jobs or not f.exists():
+        raise HTTPException(404, "Pas de consigne pour ce projet.")
+    return FileResponse(f, media_type="text/plain; charset=utf-8", filename="consigne_claude.txt")
+
+
+class ReponseClaude(BaseModel):
+    texte: str = Field(min_length=2, max_length=400_000)
+
+
+@app.post("/api/jobs/{job_id}/reponse")
+def reponse_claude(job_id: str, rep: ReponseClaude):
+    """Reçoit la réponse copiée depuis Claude.ai, la vérifie, puis lance le montage."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Projet introuvable.")
+    if job["status"] != "attente_ia":
+        raise HTTPException(409, "Ce projet n'attend pas de réponse de Claude.")
+    work = JOBS / job_id
+    source = next((f for f in work.glob("source.*") if f.suffix in (".mp4", ".mkv", ".webm", ".mov", ".m4v")), None)
+    if source is None:
+        raise HTTPException(410, "La vidéo a été effacée par le serveur (redémarrage) : renvoie-la.")
+    req = job["request"]
+    tr = json.loads((work / "transcript.json").read_text())
+    try:
+        moments = highlights.lire_reponse(rep.texte, tr["segments"], job.get("duration") or 1e9,
+                                          req["num_clips"], req["min_duration"], req["max_duration"])
+    except ValueError as exc:
+        raise HTTPException(400, f"Réponse illisible : {exc}.")
+    _update(job_id, status="render", progress=65, message=f"{len(moments)} moments reçus, montage…")
+    futures[job_id] = executor.submit(_continuer, job_id, source, tr, moments)
+    return jobs[job_id]
+
+
+def _continuer(job_id: str, source: Path, tr: dict, moments: list[dict]) -> None:
+    work = JOBS / job_id
+    try:
+        profils = json.loads((work / "profils.json").read_text())
+        _monter(job_id, source, tr, profils.get("energie") or [], profils.get("mouvement") or [],
+                moments, "claude.ai", "")
+    except Exception as exc:
+        _echec(job_id, exc)
+    finally:
+        for f in work.glob("*.ass"):
+            f.unlink(missing_ok=True)
 
 
 @app.get("/api/jobs")

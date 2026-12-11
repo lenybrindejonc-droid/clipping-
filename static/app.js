@@ -3,7 +3,7 @@ let pollTimer = null;
 let currentId = null;
 
 const STATUS_LABEL = {
-  queued: "En attente", download: "Téléchargement", transcribe: "Transcription",
+  queued: "En attente", attente_ia: "À toi de jouer", download: "Téléchargement", transcribe: "Transcription",
   analyze: "Analyse IA", render: "Montage", done: "Terminé", error: "Erreur",
 };
 
@@ -28,6 +28,7 @@ function params() {
     zoom: $("zoom").checked,
     high_quality: $("hq").checked,
     language: $("lang").value || null,
+    choix: $("choix").value,
   };
 }
 
@@ -208,7 +209,9 @@ async function poll() {
   if (id !== currentId) return;
   render(job);
   const busy = job.clips.some((c) => c.rendering);
-  if (!["done", "error"].includes(job.status) || busy) {
+  if (job.status === "attente_ia") {
+    pollTimer = setTimeout(poll, 5000);      // on attend que tu colles la réponse
+  } else if (!["done", "error"].includes(job.status) || busy) {
     pollTimer = setTimeout(poll, 1500);
   } else {
     loadHistory();
@@ -224,7 +227,9 @@ function render(job) {
   $("job-msg").textContent = `${STATUS_LABEL[job.status] || job.status} — ${job.message || ""}`;
   const engine = $("job-engine");
   engine.hidden = !job.engine;
-  engine.textContent = job.engine === "claude" ? "Sélection par Claude" : "Mode sans IA";
+  engine.textContent = job.engine === "claude" ? "Sélection par Claude"
+    : job.engine === "claude.ai" ? "Sélection par Claude (copier-coller)" : "Mode sans IA";
+  iaBox(job);
   const note = $("job-note");
   note.hidden = !job.engine_note;
   note.textContent = job.engine_note ? `⚠️ Claude n'a pas été utilisé : ${job.engine_note}. Les moments ont été choisis par une méthode basique, bien moins bonne.` : "";
@@ -766,4 +771,50 @@ async function bufferBiblio(clips) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cle: item.cle, chaines, brouillon }),
     }), "clip(s) de la bibliothèque");
+}
+
+
+// ---------------------------------------------------------------- copier-coller avec Claude.ai
+// Sans clé Claude payante : le site prépare la consigne, tu la colles dans Claude.ai, et tu
+// recolles sa réponse ici. La consigne est chargée d'avance : sur iPhone, la copie doit se
+// faire au moment même du clic.
+let IA = { job: null, texte: "" };
+async function iaBox(job) {
+  const box = $("ia-box");
+  box.hidden = job.status !== "attente_ia";
+  if (box.hidden) return;
+  $("ia-fichier").href = `/api/jobs/${job.id}/consigne`;
+  if (IA.job !== job.id) {
+    IA = { job: job.id, texte: "" };
+    $("ia-reponse").value = "";
+    $("ia-msg").hidden = true;
+    try { IA.texte = await (await fetch(`/api/jobs/${job.id}/consigne`)).text(); } catch (e) {}
+  }
+  $("ia-copier").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(IA.texte);
+      $("ia-copier").textContent = "Copié ✓ — colle-le dans Claude.ai";
+    } catch (e) {
+      alert("Copie impossible ici : utilise le bouton « En fichier », puis ouvre le fichier et copie son contenu.");
+    }
+  };
+  $("ia-envoyer").onclick = async () => {
+    const texte = $("ia-reponse").value.trim();
+    const msg = $("ia-msg");
+    msg.hidden = false;
+    if (!texte) { msg.textContent = "Colle d'abord la réponse de Claude."; return; }
+    $("ia-envoyer").disabled = true;
+    msg.textContent = "Vérification de la réponse…";
+    const r = await fetch(`/api/jobs/${job.id}/reponse`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ texte }),
+    });
+    const d = await r.json().catch(() => ({}));
+    $("ia-envoyer").disabled = false;
+    if (!r.ok) { msg.textContent = `⚠️ ${d.detail || "réponse refusée"}`; return; }
+    msg.textContent = "C'est parti : montage des clips…";
+    render(d);
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, 1500);
+  };
 }

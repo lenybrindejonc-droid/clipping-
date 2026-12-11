@@ -19,7 +19,7 @@ Chaîne de traitement (`app/`) :
 | Niveau sonore | `pipeline.py` → `energy_profile` | rires, cris : note E0–E9 par passage, donnée à l'IA |
 | Action à l'image | `pipeline.py` → `motion_profile` | crashs, poursuites : note V0–V9, donnée à l'IA |
 | Zoom | `pipeline.py` → `_zoom_filter` | zoompan sur le pic son+image, avant les sous-titres |
-| Choix des moments | `highlights.py` | Claude ; consignes de `presets.py` ; repli heuristique sans clé |
+| Choix des moments | `highlights.py` | Réglage « Qui choisit les moments ? » : clé Claude (payant), **copier-coller avec Claude.ai** (gratuit, défaut sans clé), ou méthode basique |
 | Spécialisation | `presets.py` | 7 types : critères, durées, cadrage, style de sous-titres |
 | Cadrage 9:16 | `reframe.py` | facecam auto OU coin indiqué par l'utilisateur → écran partagé ; sinon suivi du visage ou fond flou |
 | Sous-titres | `subtitles.py` | ASS, 2–4 mots, mot actif en jaune ; mot < 50 % ou groupe < 60 % masqué, clip < 60 % = pas de sous-titres |
@@ -91,6 +91,16 @@ depuis le Space : le jeton YouTube ne doit pas être sur un serveur public).
   erreur : en 9:16 on garde une bande de 405 px étirée à 1080). Toujours télécharger en 1080p
   ou plus. Compression relevée : CRF 17 (`CRF` dans .env), preset veryfast/faster au lieu de
   superfast/veryfast, profil High, plafond 16 Mbit/s.
+
+- **11/12 : copier-coller avec Claude.ai** (il ne veut pas payer l'API). Sans clé, le projet
+  s'arrête après l'analyse (statut `attente_ia`) : encadré « 🤖 À toi de jouer » → il copie la
+  consigne (`/api/jobs/{id}/consigne` = mêmes consignes que l'API + transcription + format JSON
+  `FORMAT_REPONSE`), la colle dans Claude.ai, recolle la réponse (`POST /api/jobs/{id}/reponse`,
+  `highlights.lire_reponse` : tolère texte et ```json autour, refuse en français sans casser le
+  projet). Un projet en attente survit à un redémarrage si sa vidéo est encore là. Testé de bout
+  en bout (vidéo de 20 min, réponse au format Claude, copie du presse-papiers dans Chromium) ;
+  **pas testé avec une vraie réponse de Claude.ai** ni sur iPhone (la copie est préparée
+  d'avance pour Safari ; secours : bouton « En fichier »).
 
 ## Pièges rencontrés (ne pas refaire le diagnostic)
 
