@@ -102,6 +102,22 @@ après les 10 % de frais**. Ce n'est qu'un calcul, pas une prévision de tes ré
   rester en ligne 28 jours ; taguer **@measuretwicechannel** sur TikTok ; lire le document
   « Campaign Guidelines ».
 - Points d'attention : public Tier 1 difficile depuis un compte français ; petit budget.
+- **Guidelines complètes (doc Google lu le 11/12)** :
+  - **Seulement des pages DIY / outils / construction / rénovation / menuiserie / compétition**
+    → ni le compte Bichou (GTA) ni « Podcast Clips FR » ne conviennent : il faut une page dédiée.
+  - Ses propres montages : **uniquement Finale Part 1** (pas l'épisode 1 ni d'autres vidéos) ;
+    + publier aussi les **shorts fournis** tels quels, en alternant avec ses montages, étalés.
+  - **Tout texte à l'écran doit indiquer la partie** (« PART 1 », « PART 2 »…).
+  - Sous-titres qui « pop » sur les moments d'accroche.
+  - Chaque post : **#measuretwice #thecut** + tag **@measuretwicechannel** (TikTok et Instagram) ;
+    la légende doit renvoyer vers l'épisode complet sur la chaîne YouTube **Measure Twice**.
+  - Écrire **« The Home Depot »**, jamais « Home Depot » seul. Aucun concurrent (Lowe's, Menards,
+    Ace, Harbor Freight, Amazon). Aucun pronostic du gagnant, aucun spoiler (Part 2 pas sortie).
+    Ne jamais se moquer d'un candidat. Pas de faux engagement.
+  - Idées : l'enjeu (100 constructeurs, 3 finalistes, 10 000 $ + leur propre émission), les
+    animateurs (HAXMAN, Perkins Builder Brothers, Stud Pack), le suspense « 3 builders. 1 show ».
+  - Fichiers : épisodes sur Frame.io (liens f.io dans le doc), shorts fournis dans un dossier
+    Google Drive (non lisible par le connecteur Drive de la session).
 
 ## À faire toi-même
 
