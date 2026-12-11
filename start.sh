@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 if [ ! -d .venv ]; then echo "Lance d'abord ./install.sh"; exit 1; fi
 set -a; [ -f .env ] && . ./.env; set +a
 if [[ "${ANTHROPIC_API_KEY:-}" != sk-ant-* ]]; then
-  echo "⚠️  Pas de clé Claude valide dans .env → les moments seront choisis en mode basique (moins bon)."
+  echo "ℹ️  Pas de clé Claude : les moments se choisiront par copier-coller avec Claude.ai (gratuit)."
 fi
 if [[ "${GROQ_API_KEY:-}" == gsk_* ]]; then
   .venv/bin/pip install -q -r requirements.txt >/dev/null 2>&1 || true
