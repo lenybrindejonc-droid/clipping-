@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 if [ ! -d .venv ]; then echo "Lance d'abord ./install.sh"; exit 1; fi
-set -a; [ -f .env ] && . ./.env; set +a
+. ./lire_env.sh; lire_env .env
 if [[ "${ANTHROPIC_API_KEY:-}" != sk-ant-* ]]; then
   echo "ℹ️  Pas de clé Claude : les moments se choisiront par copier-coller avec Claude.ai (gratuit)."
 fi

@@ -19,7 +19,7 @@ read -rp "Nom d'utilisateur du serveur${SERVER_USER:+ [$SERVER_USER]} [root] : "
 user=${user:-${SERVER_USER:-root}}
 
 if [ ! -f .env ]; then echo "❌ Fichier .env introuvable. Lance d'abord ./install.sh"; exit 1; fi
-set -a; . ./.env; set +a
+. ./lire_env.sh; lire_env .env
 
 [[ "${ANTHROPIC_API_KEY:-}" == sk-ant-* ]] || echo "⚠️  Pas de clé Claude : les moments seront choisis en mode basique."
 [[ "${GROQ_API_KEY:-}" == gsk_* ]] || echo "⚠️  Pas de clé Groq : la transcription sera lente."
